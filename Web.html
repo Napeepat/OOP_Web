@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Base Converter</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      background: linear-gradient(to bottom, #f8fafc, #f1f5f9);
+      font-family: 'Inter', sans-serif;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col items-center p-6">
+  <div class="w-full max-w-4xl bg-white shadow-xl rounded-2xl p-6">
+    <h1 class="text-3xl font-extrabold mb-2">Base Converter</h1>
+    <p class="text-sm text-slate-500 mb-6">แปลงเลขระหว่างฐาน 2–36 พร้อมบันทึกประวัติ</p>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+      <div class="space-y-4">
+        <div>
+          <label class="text-sm font-medium text-slate-700">ตัวเลขที่ต้องการแปลง</label>
+          <input id="inputValue" class="w-full border rounded-lg px-4 py-2 mt-1" placeholder="ตัวอย่าง: 1A3, 1011, -FF" />
+        </div>
+
+        <div class="flex gap-2 items-center">
+          <div class="flex-1">
+            <label class="text-sm text-slate-600">จากฐาน</label>
+            <select id="fromBase" class="w-full rounded-lg px-3 py-2 border mt-1"></select>
+          </div>
+          <button id="swapBtn" class="p-2 rounded-lg bg-slate-50 border hover:bg-slate-100">⇄</button>
+          <div class="flex-1">
+            <label class="text-sm text-slate-600">เป็นฐาน</label>
+            <select id="toBase" class="w-full rounded-lg px-3 py-2 border mt-1"></select>
+          </div>
+        </div>
+
+        <div class="flex gap-2">
+          <button id="convertBtn" class="flex-1 py-2 rounded-lg bg-gradient-to-r from-indigo-600 to-violet-600 text-white font-semibold shadow">แปลง</button>
+          <button id="clearBtn" class="py-2 px-4 rounded-lg border">ล้าง</button>
+        </div>
+
+        <div>
+          <div class="text-sm text-slate-600 mb-1">ผลลัพธ์</div>
+          <div class="rounded-lg border bg-slate-50 p-3 min-h-[56px] flex items-center justify-between">
+            <div id="resultText" class="break-words text-lg font-medium text-slate-700">ยังไม่มีผลลัพธ์</div>
+            <button id="copyBtn" class="px-3 py-1 rounded-lg border text-sm">คัดลอก</button>
+          </div>
+          <div id="errorMsg" class="text-red-600 mt-2 text-sm"></div>
+        </div>
+      </div>
+
+      <div class="space-y-4">
+        <div class="flex items-center justify-between">
+          <h2 class="text-lg font-semibold">ประวัติการแปลง</h2>
+          <div class="flex gap-2">
+            <input id="searchHistory" placeholder="ค้นหา..." class="px-3 py-1 rounded-lg border text-sm" />
+            <button id="clearHistory" class="px-3 py-1 rounded-lg border text-sm">ล้างทั้งหมด</button>
+          </div>
+        </div>
+        <div id="historyList" class="max-h-[420px] overflow-auto space-y-3 text-sm"></div>
+      </div>
+    </div>
+  </div>
+
+  <footer class="text-center text-xs text-slate-500 mt-4">สร้างโดย BaseConverterApp — ประวัติถูกเก็บไว้ใน localStorage</footer>
+
+  <script>
+    const inputValue = document.getElementById('inputValue');
+    const fromBase = document.getElementById('fromBase');
+    const toBase = document.getElementById('toBase');
+    const resultText = document.getElementById('resultText');
+    const errorMsg = document.getElementById('errorMsg');
+    const convertBtn = document.getElementById('convertBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const swapBtn = document.getElementById('swapBtn');
+    const copyBtn = document.getElementById('copyBtn');
+    const historyList = document.getElementById('historyList');
+    const clearHistory = document.getElementById('clearHistory');
+    const searchHistory = document.getElementById('searchHistory');
+
+    const baseOptions = Array.from({ length: 35 }, (_, i) => i + 2);
+    baseOptions.forEach(b => {
+      const opt1 = document.createElement('option');
+      opt1.value = b; opt1.textContent = `ฐาน ${b}`;
+      const opt2 = opt1.cloneNode(true);
+      fromBase.appendChild(opt1);
+      toBase.appendChild(opt2);
+    });
+    fromBase.value = 10;
+    toBase.value = 2;
+
+    function digitValue(ch) {
+      const c = ch.toUpperCase();
+      if (c >= '0' && c <= '9') return c.charCodeAt(0) - '0'.charCodeAt(0);
+      if (c >= 'A' && c <= 'Z') return c.charCodeAt(0) - 'A'.charCodeAt(0) + 10;
+      return -1;
+    }
+
+    function isValidForBase(str, base) {
+      if (str === '' || str === '-') return false;
+      let s = str.trim();
+      if (s.startsWith('-')) s = s.slice(1);
+      for (const ch of s) {
+        if (ch === '.') continue;
+        const val = digitValue(ch);
+        if (val < 0 || val >= base) return false;
+      }
+      return true;
+    }
+
+    function parseBigIntFromBase(str, base) {
+      let s = str.trim();
+      let neg = false;
+      if (s.startsWith('-')) { neg = true; s = s.slice(1); }
+      let acc = 0n;
+      for (const ch of s) {
+        const val = BigInt(digitValue(ch));
+        if (val < 0n || val >= BigInt(base)) throw new Error(`Invalid digit ${ch}`);
+        acc = acc * BigInt(base) + val;
+      }
+      return neg ? -acc : acc;
+    }
+
+    function toBaseFromBigInt(n, base) {
+      if (n === 0n) return '0';
+      const neg = n < 0n;
+      if (neg) n = -n;
+      let digits = [];
+      while (n > 0n) {
+        const rem = Number(n % BigInt(base));
+        digits.push(rem < 10 ? String(rem) : String.fromCharCode('A'.charCodeAt(0) + rem - 10));
+        n = n / BigInt(base);
+      }
+      if (neg) digits.push('-');
+      return digits.reverse().join('');
+    }
+
+    function loadHistory() {
+      try {
+        return JSON.parse(localStorage.getItem('baseConverter.history') || '[]');
+      } catch { return []; }
+    }
+
+    function saveHistory(hist) {
+      localStorage.setItem('baseConverter.history', JSON.stringify(hist));
+    }
+
+    function renderHistory(filter = '') {
+      const hist = loadHistory();
+      const q = filter.toLowerCase();
+      historyList.innerHTML = '';
+      const filtered = hist.filter(h =>
+        h.input.toLowerCase().includes(q) ||
+        h.output.toLowerCase().includes(q)
+      );
+      if (!filtered.length) {
+        historyList.innerHTML = '<div class="text-slate-500">ยังไม่มีประวัติ</div>';
+        return;
+      }
+      filtered.forEach(h => {
+        const div = document.createElement('div');
+        div.className = 'p-3 rounded-xl border bg-slate-50 flex items-start justify-between';
+        div.innerHTML = `<div><div class='text-xs text-slate-500'>${new Date(h.time).toLocaleString()}</div><div class='mt-1 font-mono'>${h.input} (ฐาน ${h.from}) → <b>${h.output}</b> (ฐาน ${h.to})</div></div>`;
+        const btns = document.createElement('div');
+        btns.className = 'flex flex-col gap-2';
+        const loadBtn = document.createElement('button');
+        loadBtn.textContent = 'โหลด';
+        loadBtn.className = 'text-sm px-3 py-1 rounded-lg border';
+        loadBtn.onclick = () => {
+          inputValue.value = h.input;
+          fromBase.value = h.from;
+          toBase.value = h.to;
+          resultText.textContent = h.output;
+        };
+        const delBtn = document.createElement('button');
+        delBtn.textContent = 'ลบ';
+        delBtn.className = 'text-sm px-3 py-1 rounded-lg border';
+        delBtn.onclick = () => {
+          const newHist = hist.filter(x => x.time !== h.time);
+          saveHistory(newHist);
+          renderHistory(searchHistory.value);
+        };
+        btns.append(loadBtn, delBtn);
+        div.append(btns);
+        historyList.append(div);
+      });
+    }
+
+    convertBtn.onclick = () => {
+      const val = inputValue.value.trim();
+      const fb = Number(fromBase.value);
+      const tb = Number(toBase.value);
+      errorMsg.textContent = '';
+      resultText.textContent = '';
+      if (!isValidForBase(val, fb)) {
+        errorMsg.textContent = `ตัวเลขไม่ถูกต้องสำหรับฐาน ${fb}`;
+        return;
+      }
+      try {
+        const n = parseBigIntFromBase(val, fb);
+        const out = toBaseFromBigInt(n, tb);
+        resultText.textContent = out;
+        const record = { input: val, from: fb, to: tb, output: out, time: Date.now() };
+        const hist = loadHistory();
+        hist.unshift(record);
+        if (hist.length > 200) hist.pop();
+        saveHistory(hist);
+        renderHistory(searchHistory.value);
+      } catch (e) {
+        errorMsg.textContent = e.message;
+      }
+    };
+
+    clearBtn.onclick = () => {
+      inputValue.value = '';
+      resultText.textContent = 'ยังไม่มีผลลัพธ์';
+      errorMsg.textContent = '';
+    };
+
+    swapBtn.onclick = () => {
+      const temp = fromBase.value;
+      fromBase.value = toBase.value;
+      toBase.value = temp;
+      if (resultText.textContent) inputValue.value = resultText.textContent;
+      resultText.textContent = '';
+    };
+
+    copyBtn.onclick = () => {
+      navigator.clipboard.writeText(resultText.textContent);
+    };
+
+    clearHistory.onclick = () => {
+      if (confirm('ลบประวัติทั้งหมด?')) {
+        localStorage.removeItem('baseConverter.history');
+        renderHistory();
+      }
+    };
+
+    searchHistory.oninput = e => renderHistory(e.target.value);
+
+    renderHistory();
+  </script>
+</body>
+</html>
